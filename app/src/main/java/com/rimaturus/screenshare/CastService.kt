@@ -1,0 +1,181 @@
+package com.rimaturus.screenshare
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.graphics.Point
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.net.wifi.WifiManager
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.Display
+import kotlinx.coroutines.flow.update
+
+/** Tiene viva la trasmissione: cattura lo schermo (o disegna quello della TV), l'audio e i comandi nella notifica. */
+class CastService : Service() {
+    private val main = Handler(Looper.getMainLooper())
+    private val displays by lazy { getSystemService(DisplayManager::class.java) }
+    private var projection: MediaProjection? = null
+    private var encoder: VideoEncoder? = null
+    private var display: VirtualDisplay? = null
+    private var black: BlackScreen? = null
+    private var releaseLocks = {}
+    var renderer: ScreenRenderer? = null
+        private set
+    var audio: AudioSender? = null
+        private set
+    var screen: TvScreen? = null
+        private set
+
+    override fun onBind(intent: Intent?) = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            STOP -> Cast.stop()
+            BLACK -> setBlack(true)
+            START -> {
+                startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                if (Cast.state.value.phase != Phase.CONSENT) stopSelf()
+                else try {
+                    begin(intent)
+                } catch (e: Exception) {
+                    Cast.log("avvio: ${e.stackTraceToString()}")
+                    Cast.stop("Avvio non riuscito: ${e.message}")
+                    stopSelf()
+                }
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    @Suppress("DEPRECATION")
+    private fun begin(intent: Intent) {
+        val data = intent.getParcelableExtra("data", Intent::class.java)!!
+        val projection = getSystemService(MediaProjectionManager::class.java)
+            .getMediaProjection(intent.getIntExtra("code", 0), data)!!.also { projection = it }
+        projection.registerCallback(object : MediaProjection.Callback() {
+            // Android la interrompe anche quando il telefono viene bloccato
+            override fun onStop() {
+                if (Cast.service === this@CastService) Cast.stop("Trasmissione interrotta: Android la ferma se blocchi il telefono. Usa «Telefono nero».")
+            }
+        }, main)
+
+        val encoder = VideoEncoder { frame, key, age ->
+            Cast.frameTap?.invoke(frame)
+            Cast.session?.sendFrame(frame, key, age)
+        }.also { encoder = it }
+        val external = Cast.state.value.mode == Mode.ESTERNO
+        if (external) {
+            val tv = displays.createVirtualDisplay(
+                "ScreenShare TV", TV_WIDTH, TV_HEIGHT, 240, encoder.surface,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
+            ).also { display = it }
+            screen = TvScreen(this, tv.display).apply { show() }
+            Cast.pendingUrl?.let { screen?.openUrl(it) }
+            Cast.pendingUrl = null
+        } else {
+            val renderer = ScreenRenderer(encoder.surface).also { renderer = it }
+            val size = renderer.resize(phoneSize())
+            display = projection.createVirtualDisplay(
+                "ScreenShare", size.x, size.y, resources.configuration.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, renderer.input, null, main,
+            )
+            displays.registerDisplayListener(rotation, main)
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+            audio = AudioSender(this, projection, onlyThisApp = external) { Cast.session?.sendAudio(it) }
+
+        // schermo acceso (il blocco fermerebbe la cattura) e Wi-Fi senza risparmio energetico
+        val screenOn = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "screenshare:screen").apply { acquire() }
+        val wifi = getSystemService(WifiManager::class.java)
+            .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "screenshare").apply { acquire() }
+        releaseLocks = { screenOn.release(); wifi.release() }
+        Cast.onLive(this)
+    }
+
+    private var lastSize = Point()
+
+    private val rotation = object : DisplayManager.DisplayListener {
+        override fun onDisplayChanged(id: Int) {
+            val size = phoneSize()
+            if (id != Display.DEFAULT_DISPLAY || size == lastSize) return
+            lastSize = size
+            val target = renderer?.resize(size) ?: return
+            display?.resize(target.x, target.y, resources.configuration.densityDpi)
+        }
+        override fun onDisplayAdded(id: Int) {}
+        override fun onDisplayRemoved(id: Int) {}
+    }
+
+    @Suppress("DEPRECATION")
+    private fun phoneSize() = Point().also { displays.getDisplay(Display.DEFAULT_DISPLAY).getRealSize(it) }
+
+    fun requestKeyFrame() { encoder?.requestKeyFrame() }
+    fun setBitrate(kbps: Int) { encoder?.setBitrate(kbps) }
+
+    fun setBlack(on: Boolean) {
+        if (on == (black != null)) return
+        if (on) {
+            if (!Settings.canDrawOverlays(this)) return
+            black = BlackScreen(this) { setBlack(false) }
+        } else {
+            black?.remove()
+            black = null
+        }
+        Cast.state.update { it.copy(black = on) }
+    }
+
+    override fun onDestroy() {
+        setBlack(false)
+        if (Cast.service === this) Cast.stop()
+        displays.unregisterDisplayListener(rotation)
+        audio?.stop(this)
+        screen?.close()
+        display?.release()
+        renderer?.stop()
+        encoder?.stop()
+        projection?.stop()
+        releaseLocks()
+    }
+
+    private fun notification(): Notification {
+        val channel = "cast"
+        getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(NotificationChannel(channel, "Trasmissione", NotificationManager.IMPORTANCE_LOW))
+        fun action(label: String, what: String) = Notification.Action.Builder(
+            null, label,
+            PendingIntent.getService(this, 0, Intent(what, null, this, CastService::class.java), PendingIntent.FLAG_IMMUTABLE),
+        ).build()
+        val builder = Notification.Builder(this, channel)
+            .setSmallIcon(R.drawable.ic_cast)
+            .setContentTitle("In trasmissione su ${Cast.state.value.tv?.name ?: "TV"}")
+            .setContentIntent(
+                PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
+            )
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        if (Settings.canDrawOverlays(this)) builder.addAction(action("Telefono nero", BLACK))
+        return builder.addAction(action("Disconnetti", STOP)).build()
+    }
+
+    companion object {
+        private const val START = "start"
+        private const val STOP = "stop"
+        private const val BLACK = "black"
+
+        fun start(context: Context, code: Int, data: Intent) =
+            Intent(START, null, context, CastService::class.java).putExtra("code", code).putExtra("data", data)
+    }
+}
