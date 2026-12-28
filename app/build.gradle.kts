@@ -17,6 +17,8 @@ android {
         versionName = "1.0.$versionCode"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // firma uguale per ogni compilazione, così l'app si aggiorna senza disinstallarla (vedi README)
+    signingConfigs.getByName("debug") { storeFile = rootProject.file("signing/debug.keystore") }
     if (keystore != null) signingConfigs.create("release") {
         storeFile = file(keystore)
         storePassword = System.getenv("KEYSTORE_PASSWORD")

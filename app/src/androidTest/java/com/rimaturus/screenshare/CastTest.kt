@@ -11,6 +11,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.net.Uri
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
@@ -18,6 +19,8 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.widget.FrameLayout
+import android.widget.TextView
+import android.widget.VideoView
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import androidx.test.uiautomator.By
@@ -107,6 +110,35 @@ class CastTest {
         waitFor("volume ripristinato") { audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 7 }
     }
 
+    /** App che mostra i video solo in verticale: sulla TV deve arrivare il video a tutto schermo. */
+    @Test fun c_videoInVerticale() {
+        main { Cast.setMode(Mode.DUPLICA) }
+        connect(pin = false)
+        val renderer = Cast.service!!.renderer!!
+        main {
+            val width = windows().maximumWindowMetrics.bounds.width()
+            val root = FrameLayout(context).apply { setBackgroundColor(Color.WHITE) }
+            val video = VideoView(context).apply {
+                setVideoURI(Uri.parse("http://10.0.2.2:8000/video.webm"))
+                start()
+            }
+            root.addView(video, FrameLayout.LayoutParams(width, width * 9 / 16, Gravity.TOP).apply { topMargin = 500 })
+            root.addView(TextView(context).apply { text = "Titolo e commenti\n".repeat(12); textSize = 20f },
+                FrameLayout.LayoutParams(width, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+            val params = LayoutParams(LayoutParams.TYPE_APPLICATION_OVERLAY, LayoutParams.FLAG_NOT_FOCUSABLE)
+            windows().addView(root, params)
+            overlays += root
+        }
+        waitFor("video riconosciuto") { renderer.crop[3] < 0.5f }
+        SystemClock.sleep(1000)
+        dump("verticale")
+        val (_, _, w, h) = renderer.crop.toList()
+        val screen = windows().maximumWindowMetrics.bounds
+        assertEquals(16f / 9, w * screen.width() / (h * screen.height()), 0.05f)
+        main { overlays.forEach { windows().removeView(it) }; overlays.clear() }
+        waitFor("schermo intero di nuovo") { renderer.crop[3] == 1f }
+    }
+
     @Test fun b_schermoEsterno() {
         main { Cast.setMode(Mode.ESTERNO) }
         connect(pin = false)
@@ -152,6 +184,7 @@ class CastTest {
     private fun main(block: () -> Unit) = instrumentation.runOnMainSync(block)
 
     private fun waitFor(what: String, condition: () -> Boolean) {
+        ui.findObject(By.text("Close app"))?.click() // altre app bloccate sull'emulatore
         val end = SystemClock.uptimeMillis() + 30_000
         while (!condition()) {
             if (SystemClock.uptimeMillis() > end) {
@@ -159,6 +192,7 @@ class CastTest {
                 error("timeout: $what — stato ${Cast.state.value}\n${Cast.logText().takeLast(4000)}")
             }
             SystemClock.sleep(50)
+            if (SystemClock.uptimeMillis() % 40 < 2) ui.findObject(By.text("Close app"))?.click()
         }
     }
 

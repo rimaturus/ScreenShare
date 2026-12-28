@@ -14,7 +14,8 @@ import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 
 /**
- * Copia lo schermo catturato sull'encoder 16:9, intero oppure ingrandito quando un video ha bande nere ai lati.
+ * Copia lo schermo catturato sull'encoder 16:9, intero oppure ingrandito sul video: in orizzontale togliendo le bande
+ * nere ai lati ([AutoFill]), in verticale ritagliando il riquadro del video ([VideoFinder]).
  * A schermo fermo ridisegna l'ultima immagine, così la TV la riceve sempre (anche dopo una riconnessione).
  */
 class ScreenRenderer(private val output: Surface) {
@@ -29,11 +30,16 @@ class ScreenRenderer(private val output: Surface) {
 
     private var program = 0
     private var probeFbo = 0
-    private val probe = ByteBuffer.allocateDirect(COLS * ROWS * 4).order(ByteOrder.nativeOrder())
+    private val probe = ByteBuffer.allocateDirect(TALL_COLS * TALL_ROWS * 4).order(ByteOrder.nativeOrder())
     private var nextProbe = 0L
     private val matrix = FloatArray(16)
     @Volatile private var aspect = 1f
     private val auto = AutoFill()
+    private var finder: VideoFinder? = null
+
+    /** Parte dello schermo da mostrare: x, y (dal basso), larghezza, altezza, da 0 a 1. */
+    @Volatile var crop = FULL
+        private set
     @Volatile var fill = false
         private set
 
@@ -47,13 +53,12 @@ class ScreenRenderer(private val output: Surface) {
         ready.await()
     }
 
-    /** Dimensione di cattura con altezza pari a quella della TV: in 16:9 i pixel sono 1:1. Da chiamare a ogni rotazione. */
-    fun resize(screen: Point): Point {
-        val size = Point((TV_HEIGHT * screen.x / screen.y) and 1.inv(), TV_HEIGHT)
+    /** Da chiamare all'inizio e a ogni rotazione. Si cattura a piena risoluzione, così un video ingrandito resta nitido. */
+    fun resize(size: Point) {
         aspect = size.x / size.y.toFloat()
         // subito, non sul thread di disegno: Android la legge quando si ridimensiona il display virtuale
         texture.setDefaultBufferSize(size.x, size.y)
-        return size
+        handler.post { finder = null; crop = FULL; nextProbe = 0 }
     }
 
     fun stop() {
@@ -107,7 +112,7 @@ class ScreenRenderer(private val output: Surface) {
         GLES20.glGenTextures(1, ids, 0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
         GLES20.glTexImage2D(
-            GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, COLS, ROWS, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null,
+            GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, TALL_COLS, TALL_ROWS, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null,
         )
         val fbo = IntArray(1)
         GLES20.glGenFramebuffers(1, fbo, 0)
@@ -138,48 +143,87 @@ class ScreenRenderer(private val output: Surface) {
 
         val now = System.nanoTime()
         if (now >= nextProbe) {
-            nextProbe = now + 500_000_000
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, probeFbo)
-            quad(COLS, ROWS, 1f, 1f)
-            probe.position(0)
-            GLES20.glReadPixels(0, 0, COLS, ROWS, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, probe)
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-            lastProbe = ByteArray(probe.capacity()).also { probe.position(0); probe.get(it) }
-            fill = auto.update(lastProbe, COLS, ROWS, aspect, TV_ASPECT)
+            nextProbe = now + 250_000_000
+            crop = if (aspect < TV_ASPECT) findVideo() else trimSides()
         }
 
-        val ratio = aspect / TV_ASPECT
-        val scale = if (fill && Cast.autoFill.value) maxOf(ratio, 1f) else minOf(1f, ratio)
-        quad(TV_WIDTH, TV_HEIGHT, scale, scale / ratio)
+        val shown = if (Cast.autoFill.value) crop else FULL
+        val ratio = aspect * shown[2] / shown[3] / TV_ASPECT
+        val scaleX = minOf(1f, ratio)
+        val scaleY = minOf(1f, 1 / ratio)
+        // media 2x2 quando si rimpicciolisce, per non far sfarfallare i testi
+        val stepX = shown[2] / (TV_WIDTH * scaleX) / 4
+        val stepY = shown[3] / (TV_HEIGHT * scaleY) / 4
+        quad(TV_WIDTH, TV_HEIGHT, scaleX, scaleY, shown, stepX, stepY)
         EGLExt.eglPresentationTimeANDROID(display, window, time)
         EGL14.eglSwapBuffers(display, window)
     }
 
-    private fun quad(width: Int, height: Int, scaleX: Float, scaleY: Float) {
+    private fun trimSides(): FloatArray {
+        fill = auto.update(sample(COLS, ROWS), COLS, ROWS, aspect, TV_ASPECT)
+        val width = TV_ASPECT / aspect
+        return if (fill) floatArrayOf((1 - width) / 2, 0f, width, 1f) else FULL
+    }
+
+    private fun findVideo(): FloatArray {
+        val finder = finder ?: VideoFinder(TALL_COLS, TALL_ROWS, aspect).also { finder = it }
+        val had = finder.region
+        val r = finder.update(sample(TALL_COLS, TALL_ROWS))
+        if (r != had) Cast.log("video nello schermo verticale: ${r ?: "nessuno"}")
+        if (r == null) return FULL
+        // un punto in meno per lato: niente filo di sfondo attorno al video
+        val side = if (r.left > 0) 1 else 0
+        return floatArrayOf(
+            (r.left + side) / TALL_COLS.toFloat(), (r.top + 1) / TALL_ROWS.toFloat(),
+            (r.right - r.left - 2 * side) / TALL_COLS.toFloat(), (r.bottom - r.top - 2) / TALL_ROWS.toFloat(),
+        )
+    }
+
+    private fun sample(cols: Int, rows: Int): ByteArray {
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, probeFbo)
+        quad(cols, rows, 1f, 1f, FULL, 0f, 0f)
+        probe.position(0)
+        GLES20.glReadPixels(0, 0, cols, rows, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, probe)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        return ByteArray(cols * rows * 4).also { probe.position(0); probe.get(it); lastProbe = it }
+    }
+
+    private fun quad(width: Int, height: Int, scaleX: Float, scaleY: Float, part: FloatArray, stepX: Float, stepY: Float) {
         GLES20.glViewport(0, 0, width, height)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "scale"), scaleX, scaleY)
+        GLES20.glUniform4fv(GLES20.glGetUniformLocation(program, "part"), 1, part, 0)
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "tap"), stepX, stepY)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 
     private companion object {
         const val COLS = 64
         const val ROWS = 36
+        const val TALL_COLS = 180
+        const val TALL_ROWS = 780
+        val FULL = floatArrayOf(0f, 0f, 1f, 1f)
         const val TV_ASPECT = TV_WIDTH / TV_HEIGHT.toFloat()
         const val VERTEX = """
             attribute vec2 pos;
             uniform vec2 scale;
-            uniform mat4 tex;
+            uniform vec4 part;
             varying vec2 uv;
             void main() {
                 gl_Position = vec4(pos * scale, 0.0, 1.0);
-                uv = (tex * vec4(pos * 0.5 + 0.5, 0.0, 1.0)).xy;
+                uv = part.xy + (pos * 0.5 + 0.5) * part.zw;
             }"""
         const val FRAGMENT = """
             #extension GL_OES_EGL_image_external : require
-            precision mediump float;
+            precision highp float;
             uniform samplerExternalOES image;
+            uniform mat4 tex;
+            uniform vec2 tap;
             varying vec2 uv;
-            void main() { gl_FragColor = texture2D(image, uv); }"""
+            vec4 at(vec2 p) { return texture2D(image, (tex * vec4(p, 0.0, 1.0)).xy); }
+            void main() {
+                gl_FragColor = 0.25 * (at(uv + tap) + at(uv - tap)
+                    + at(uv + vec2(tap.x, -tap.y)) + at(uv + vec2(-tap.x, tap.y)));
+            }"""
     }
 }

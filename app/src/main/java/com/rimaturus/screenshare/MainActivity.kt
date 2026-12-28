@@ -155,7 +155,7 @@ private fun Home() {
         }
     }
     if (state.phase == Phase.PIN) InputDialog(
-        "PIN mostrato sulla TV", KeyboardType.Number, onDismiss = { Cast.stop() }, onConfirm = Cast::submitPin,
+        "PIN mostrato sulla TV", KeyboardType.Number, "Lo chiede la TV, solo la prima volta.", onDismiss = { Cast.stop() }, onConfirm = Cast::submitPin,
     )
 }
 
@@ -226,7 +226,7 @@ private fun Connected(state: CastState) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Video a schermo intero")
-                Text("Toglie da solo le bande nere ai lati dei video 16:9", style = MaterialTheme.typography.bodySmall)
+                Text("Riconosce i video nelle app, anche con il telefono in verticale, e li ingrandisce", style = MaterialTheme.typography.bodySmall)
             }
             Switch(fill, Cast::setAutoFill)
         }
@@ -302,14 +302,14 @@ private fun Remote() {
 }
 
 @Composable
-private fun InputDialog(title: String, keyboard: KeyboardType, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+private fun InputDialog(title: String, keyboard: KeyboardType, hint: String? = null, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             OutlinedTextField(
-                text, { text = it }, singleLine = true,
+                text, { text = it }, singleLine = true, supportingText = hint?.let { { Text(it) } },
                 keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) onConfirm(text) }),
             )

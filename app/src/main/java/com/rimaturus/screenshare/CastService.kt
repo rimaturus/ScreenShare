@@ -88,7 +88,8 @@ class CastService : Service() {
             Cast.pendingUrl?.let { screen?.openUrl(it) }
             Cast.pendingUrl = null
         } else {
-            val size = renderer.resize(phoneSize())
+            val size = phoneSize()
+            renderer.resize(size)
             display = projection.createVirtualDisplay(
                 "ScreenShare", size.x, size.y, resources.configuration.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, renderer.input, null, main,
@@ -114,8 +115,8 @@ class CastService : Service() {
             val size = phoneSize()
             if (id != Display.DEFAULT_DISPLAY || size == lastSize) return
             lastSize = size
-            val target = renderer?.resize(size) ?: return
-            display?.resize(target.x, target.y, resources.configuration.densityDpi)
+            renderer?.resize(size)
+            display?.resize(size.x, size.y, resources.configuration.densityDpi)
         }
         override fun onDisplayAdded(id: Int) {}
         override fun onDisplayRemoved(id: Int) {}

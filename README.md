@@ -13,7 +13,7 @@ al posto di Miracast/Smart View. Funziona con le TV che hanno AirPlay (Samsung, 
 
 | Modalità | Cosa fa |
 |---|---|
-| **Duplica** | La TV mostra il telefono, con qualsiasi app. I video 16:9 in orizzontale riempiono da soli la TV. |
+| **Duplica** | La TV mostra il telefono, con qualsiasi app. I video vengono riconosciuti e riempiono da soli la TV, anche se l'app li mostra in piccolo nello schermo verticale. |
 | **Schermo esterno** | La TV mostra browser, foto, video o PDF; il telefono fa da touchpad o resta libero. Si può anche condividere un link a ScreenShare da un'altra app. |
 
 **Telefono nero** spegne i pixel del telefono mentre la TV continua: doppio tocco per tornare.
@@ -39,7 +39,8 @@ engine/build.sh && ./gradlew assembleRelease   # Go, JDK 17, SDK e NDK Android
 ```
 
 GitHub Actions compila, prova l'app su un emulatore contro una finta TV e pubblica l'APK a ogni push su `main`.
-Per poter aggiornare l'app senza disinstallarla servono i secret `KEYSTORE_BASE64` e `KEYSTORE_PASSWORD` (alias `screenshare`).
+Gli APK sono firmati con `signing/debug.keystore`, uguale per tutte le compilazioni ma **pubblica**: installa solo gli APK
+di questa repo. Per una firma privata imposta i secret `KEYSTORE_BASE64` e `KEYSTORE_PASSWORD` (alias `screenshare`).
 
 ## Crediti e licenza
 
