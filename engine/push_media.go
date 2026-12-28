@@ -64,3 +64,7 @@ func NewPushAudio(codec AudioCodec) (*AudioCapture, *io.PipeWriter) {
 	r, w := io.Pipe()
 	return &AudioCapture{pcmPipe: r, codec: codec, waitCh: make(chan struct{})}, w
 }
+
+// ForceNTP salta la sincronizzazione PTP: le TV Samsung, LG e simili con AirTunes 377.40 la dichiarano,
+// non la forniscono e poi riavviano il loro servizio AirPlay (oltre 30 s di attesa).
+func (c *AirPlayClient) ForceNTP() { c.ntpFallback = true }

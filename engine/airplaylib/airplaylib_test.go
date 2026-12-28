@@ -163,3 +163,37 @@ func TestTVGoesAwayAndUnreachable(t *testing.T) {
 	NewSession(e).Connect("127.0.0.1", port)
 	wait(t, "irraggiungibile", e.closed)
 }
+
+// TV Samsung/LG: dichiara PTP ma non fornisce l'orologio. Deve collegarsi al primo tentativo, via NTP.
+func TestTVWithBrokenPTP(t *testing.T) {
+	creds = nil
+	tv, err := airplay.NewReceiverServer(airplay.ReceiverConfig{
+		ListenAddress: "127.0.0.1:0", Profile: airplay.ReceiverProfileRoku, Auth: airplay.ReceiverAuthPIN, Code: "1234",
+		OmitPTPClockIdentity: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer tv.Close()
+	go tv.Serve(ctx)
+	e := newEvents(t)
+	s := NewSession(e)
+	s.Connect("127.0.0.1", tv.Addr().(*net.TCPAddr).Port)
+	wait(t, "PIN", e.pin)
+	s.SubmitPin("1234")
+	select {
+	case <-e.connected:
+	case r := <-e.closed:
+		t.Fatal(r)
+	case <-time.After(10 * time.Second):
+		t.Fatal("timeout")
+	}
+	s.SendFrame(idr, true, 5000)
+	waitStats(t, "video", func() bool { return tv.Stats().VideoPackets >= 1 })
+	if n := tv.Stats().Connections; n != 1 {
+		t.Fatalf("%d connessioni invece di 1", n)
+	}
+	s.Disconnect()
+}

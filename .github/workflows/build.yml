@@ -42,6 +42,30 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: ScreenShare.apk }
 
+      - uses: actions/upload-artifact@v4
+        with: { name: motore, path: app/libs/airplaylib.aar }
+
+      - name: Pubblica l'APK
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          files: ScreenShare.apk
+
+  emulatore:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "17", cache: gradle }
+      - uses: actions/setup-go@v7
+        with: { go-version: "1.25.x", cache: false }
+      - uses: actions/download-artifact@v4
+        with: { name: motore, path: app/libs }
+      - run: engine/prepare.sh /tmp/engine-test
+
       - name: Finta TV e pagina di prova
         run: |
           sudo apt-get update -q
@@ -75,10 +99,3 @@ jobs:
             tv.log
             logcat.txt
             instrument.txt
-
-      - name: Pubblica l'APK
-        if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: v1.0.${{ github.run_number }}
-          files: ScreenShare.apk

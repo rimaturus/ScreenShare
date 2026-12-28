@@ -49,6 +49,9 @@ type Session struct {
 
 var creds *airplay.CredentialStore
 
+// TV che hanno rifiutato PTP da quando l'app è aperta
+var noPTP sync.Map
+
 // SetCredentialsPath: file privato dell'app con le chiavi di abbinamento (niente PIN dalla seconda volta).
 func SetCredentialsPath(path string) error {
 	cs, err := airplay.NewCredentialStore(path)
@@ -105,7 +108,7 @@ func (s *Session) run(host string, port int) error {
 	if err != nil {
 		return fmt.Errorf("info: %w", err)
 	}
-	s.logf("TV %s (%s) features=%#x flags=%#x", info.Name, info.Model, info.Features, info.StatusFlags)
+	s.logf("TV %s (%s) AirTunes %s features=%#x flags=%#x", info.Name, info.Model, info.SourceVersion, info.Features, info.StatusFlags)
 	if err := s.authenticate(client, info); err != nil {
 		return err
 	}
@@ -115,8 +118,14 @@ func (s *Session) run(host string, port int) error {
 			return fmt.Errorf("fairplay: %w", err)
 		}
 	}
+	if _, broken := noPTP.Load(info.DeviceID); broken || strings.HasPrefix(info.SourceVersion, "377.") {
+		client.ForceNTP()
+	}
 	mirror, err := client.SetupMirror(s.ctx, airplay.StreamConfig{FPS: FPS, TargetWidth: 1920, TargetHeight: 1080, Bitrate: MaxBitrateKbps})
 	if err != nil {
+		if strings.Contains(err.Error(), "PTP timing unavailable") {
+			noPTP.Store(info.DeviceID, true) // il prossimo tentativo usa NTP
+		}
 		return fmt.Errorf("setup: %w", err)
 	}
 
