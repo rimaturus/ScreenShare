@@ -4,6 +4,7 @@ set -uo pipefail
 /tmp/receiver/doubletake-test-receiver -listen 0.0.0.0:7000 -profile modern -auth pin -code 1234 -stats-interval 5s > tv.log 2>&1 &
 python3 -m http.server 8000 -d /tmp/page > /dev/null 2>&1 &
 adb logcat -c
+adb shell settings put global hide_error_dialogs 1 # avvisi di altre app sull'emulatore
 # non connectedAndroidTest: disinstalla l'app alla fine e con lei le immagini da controllare
 ./gradlew -q installDebug installDebugAndroidTest || exit 1
 adb shell am instrument -w com.rimaturus.screenshare.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
