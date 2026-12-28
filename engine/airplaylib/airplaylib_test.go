@@ -27,9 +27,13 @@ func newEvents(t *testing.T) *events {
 func (e *events) OnConnected(audio bool) { e.connected <- audio }
 func (e *events) OnPin()                 { e.pin <- true }
 func (e *events) OnClosed(r string)      { e.closed <- r }
-func (e *events) OnLog(string)           {}
-func (e *events) SetBitrateKbps(int)     {}
-func (e *events) RequestKeyFrame()       {}
+func (e *events) OnLog(l string) {
+	e.mu.Lock()
+	e.log = append(e.log, l)
+	e.mu.Unlock()
+}
+func (e *events) SetBitrateKbps(int) {}
+func (e *events) RequestKeyFrame()   {}
 
 func startTV(t *testing.T, addr string, auth airplay.ReceiverAuthMode) (*airplay.ReceiverServer, int, func()) {
 	cfg := airplay.ReceiverConfig{
