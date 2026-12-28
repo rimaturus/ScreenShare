@@ -83,6 +83,8 @@ class CastTest {
         val after = service.renderer!!.lastProbe
         assertTrue("nessuna immagine nuova", after !== before)
         assertTrue("il telefono nero finisce sulla TV", lit(after))
+        val right = after.filterIndexed { i, _ -> i / 4 % 64 == 60 }.toByteArray()
+        assertTrue("dopo la rotazione l'immagine non riempie lo schermo", lit(right))
         main { service.setBlack(false) }
 
         // controprova: una normale finestra nera invece si vede
@@ -114,6 +116,9 @@ class CastTest {
         main { screen.tap() } // il cursore è al centro, sul video
         waitFor("video a schermo intero") { screen.isFullscreen }
         waitFor("audio del video") { Cast.service!!.audio!!.peak > 1000 }
+        SystemClock.sleep(2000)
+        val corner = Cast.service!!.renderer!!.lastProbe.take(3).map { it.toInt() and 255 }
+        assertTrue("sulla TV c'è ancora la pagina: $corner", corner != listOf(0x22, 0x33, 0x55))
         dump("browser-intero")
         main { screen.goBack() }
         waitFor("uscita da schermo intero") { !screen.isFullscreen }

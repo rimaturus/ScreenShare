@@ -38,8 +38,6 @@ class VideoEncoder(private val send: (frame: ByteArray, keyframe: Boolean, ageUs
             setInteger(MediaFormat.KEY_BIT_RATE, limits.bitrateRange.clamp(16_000_000))
             setInteger(MediaFormat.KEY_FRAME_RATE, TV_FPS)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 3)
-            // a schermo fermo ripete l'ultima immagine: la TV resta collegata e a fuoco
-            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 200_000)
             if (tuned) {
                 setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
                 setInteger(MediaFormat.KEY_LATENCY, 1)

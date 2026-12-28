@@ -13,7 +13,10 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 
-/** Copia lo schermo del telefono sull'encoder 16:9, intero oppure ingrandito quando un video ha bande nere ai lati. */
+/**
+ * Copia lo schermo catturato sull'encoder 16:9, intero oppure ingrandito quando un video ha bande nere ai lati.
+ * A schermo fermo ridisegna l'ultima immagine, così la TV la riceve sempre (anche dopo una riconnessione).
+ */
 class ScreenRenderer(private val output: Surface) {
     private val thread = HandlerThread("ScreenRenderer").apply { start() }
     private val handler = Handler(thread.looper)
@@ -29,7 +32,7 @@ class ScreenRenderer(private val output: Surface) {
     private val probe = ByteBuffer.allocateDirect(COLS * ROWS * 4).order(ByteOrder.nativeOrder())
     private var nextProbe = 0L
     private val matrix = FloatArray(16)
-    private var aspect = 1f
+    @Volatile private var aspect = 1f
     private val auto = AutoFill()
     @Volatile var fill = false
         private set
@@ -47,15 +50,16 @@ class ScreenRenderer(private val output: Surface) {
     /** Dimensione di cattura con altezza pari a quella della TV: in 16:9 i pixel sono 1:1. Da chiamare a ogni rotazione. */
     fun resize(screen: Point): Point {
         val size = Point((TV_HEIGHT * screen.x / screen.y) and 1.inv(), TV_HEIGHT)
-        handler.post {
-            aspect = size.x / size.y.toFloat()
-            texture.setDefaultBufferSize(size.x, size.y)
-        }
+        aspect = size.x / size.y.toFloat()
+        // subito, non sul thread di disegno: Android la legge quando si ridimensiona il display virtuale
+        texture.setDefaultBufferSize(size.x, size.y)
         return size
     }
 
     fun stop() {
         handler.post {
+            handler.removeCallbacks(redraw)
+            texture.setOnFrameAvailableListener(null)
             input.release()
             texture.release()
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
@@ -120,12 +124,15 @@ class ScreenRenderer(private val output: Surface) {
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, filter, GLES20.GL_LINEAR)
         for (wrap in intArrayOf(GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_TEXTURE_WRAP_T))
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, wrap, GLES20.GL_CLAMP_TO_EDGE)
-        texture = SurfaceTexture(ids[0]).apply { setOnFrameAvailableListener({ draw() }, handler) }
+        texture = SurfaceTexture(ids[0]).apply { setOnFrameAvailableListener({ it.updateTexImage(); draw(it.timestamp) }, handler) }
         input = Surface(texture)
     }
 
-    private fun draw() {
-        texture.updateTexImage()
+    private val redraw = Runnable { draw(System.nanoTime()) }
+
+    private fun draw(time: Long) {
+        handler.removeCallbacks(redraw)
+        handler.postDelayed(redraw, 250)
         texture.getTransformMatrix(matrix)
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "tex"), 1, false, matrix, 0)
 
@@ -144,7 +151,7 @@ class ScreenRenderer(private val output: Surface) {
         val ratio = aspect / TV_ASPECT
         val scale = if (fill && Cast.autoFill.value) maxOf(ratio, 1f) else minOf(1f, ratio)
         quad(TV_WIDTH, TV_HEIGHT, scale, scale / ratio)
-        EGLExt.eglPresentationTimeANDROID(display, window, texture.timestamp)
+        EGLExt.eglPresentationTimeANDROID(display, window, time)
         EGL14.eglSwapBuffers(display, window)
     }
 

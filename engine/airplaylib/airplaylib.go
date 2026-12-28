@@ -84,6 +84,8 @@ func (s *Session) Connect(host string, port int) {
 	log.SetFlags(0)
 	log.SetOutput(logWriter{s.handler})
 	airplay.SetDebugMode(true)
+	// margine per il Wi-Fi: su Android il motore non riesce a riconoscere da sé la rete senza fili
+	airplay.SetTargetLatency(150 * time.Millisecond)
 	go func() {
 		if err := s.run(host, port); err != nil {
 			s.close(err.Error())

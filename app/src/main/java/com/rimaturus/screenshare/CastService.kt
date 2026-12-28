@@ -76,17 +76,18 @@ class CastService : Service() {
             Cast.frameTap?.invoke(frame)
             Cast.session?.sendFrame(frame, key, age)
         }.also { encoder = it }
+        val renderer = ScreenRenderer(encoder.surface).also { renderer = it }
         val external = Cast.state.value.mode == Mode.ESTERNO
         if (external) {
+            renderer.resize(Point(TV_WIDTH, TV_HEIGHT))
             val tv = displays.createVirtualDisplay(
-                "ScreenShare TV", TV_WIDTH, TV_HEIGHT, 240, encoder.surface,
+                "ScreenShare TV", TV_WIDTH, TV_HEIGHT, 240, renderer.input,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
             ).also { display = it }
             screen = TvScreen(this, tv.display).apply { show() }
             Cast.pendingUrl?.let { screen?.openUrl(it) }
             Cast.pendingUrl = null
         } else {
-            val renderer = ScreenRenderer(encoder.surface).also { renderer = it }
             val size = renderer.resize(phoneSize())
             display = projection.createVirtualDisplay(
                 "ScreenShare", size.x, size.y, resources.configuration.densityDpi,
