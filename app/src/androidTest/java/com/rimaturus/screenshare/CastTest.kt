@@ -14,6 +14,7 @@ import android.media.AudioTrack
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.widget.FrameLayout
@@ -188,9 +189,15 @@ class CastTest {
         val params = LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, LayoutParams.TYPE_APPLICATION_OVERLAY,
             LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.OPAQUE,
-        ).apply { layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
+        ).apply {
+            layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            fitInsetsTypes = 0
+        }
+        // come un vero lettore a schermo intero: nasconde le barre di sistema
+        if (video != null) params.flags = params.flags and LayoutParams.FLAG_NOT_FOCUSABLE.inv()
         windows().addView(root, params)
         overlays += root
+        if (video != null) root.post { root.windowInsetsController?.hide(WindowInsets.Type.systemBars()) }
     }
 
     private fun tone(): AudioTrack {
