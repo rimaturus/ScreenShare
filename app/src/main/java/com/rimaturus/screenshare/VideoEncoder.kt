@@ -47,7 +47,7 @@ class VideoEncoder(private val send: (frame: ByteArray, keyframe: Boolean, ageUs
                 val index = codec.dequeueOutputBuffer(info, 100_000)
                 if (index < 0) continue
                 var data = ByteArray(info.size)
-                codec.getOutputBuffer(index)!!.position(info.offset).get(data)
+                codec.getOutputBuffer(index)!!.apply { position(info.offset) }.get(data)
                 codec.releaseOutputBuffer(index, false)
                 if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
                     headers = data
