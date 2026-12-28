@@ -138,7 +138,10 @@ class CastTest {
         waitFor("in onda") { Cast.state.value.phase == Phase.LIVE }
     }
 
-    private fun tap(text: String) = ui.wait(Until.findObject(By.text(text)), 10_000).click()
+    private fun tap(text: String) {
+        waitFor("pulsante $text") { ui.hasObject(By.text(text)) }
+        ui.findObject(By.text(text)).click()
+    }
 
     private fun main(block: () -> Unit) = instrumentation.runOnMainSync(block)
 

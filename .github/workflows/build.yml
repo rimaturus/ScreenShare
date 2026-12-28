@@ -74,7 +74,7 @@ jobs:
             shots/files/*.xml
             tv.log
             logcat.txt
-            app/build/reports/androidTests
+            instrument.txt
 
       - name: Pubblica l'APK
         if: github.ref == 'refs/heads/main'
