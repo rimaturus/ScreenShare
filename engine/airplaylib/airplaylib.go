@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -65,8 +66,16 @@ func NewSession(handler EventHandler) *Session {
 
 type logWriter struct{ h EventHandler }
 
+var (
+	noise   = regexp.MustCompile(`^\[(FP|READ|ENC-[A-Z]+|RTSP|CHACHA|SEND|AUDIO-CHACHA|DATA-READ|FEEDBACK)\]`)
+	secrets = regexp.MustCompile(`[0-9a-fA-F]{16,}|(\d{1,3} ){7,}\d{1,3}`)
+)
+
+// L'utente può condividere il registro: niente chiavi di sessione né dettagli dei pacchetti.
 func (w logWriter) Write(p []byte) (int, error) {
-	w.h.OnLog(strings.TrimRight(string(p), "\n"))
+	if !noise.Match(p) {
+		w.h.OnLog(secrets.ReplaceAllString(strings.TrimRight(string(p), "\n"), "…"))
+	}
 	return len(p), nil
 }
 

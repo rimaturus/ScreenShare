@@ -4,6 +4,8 @@ import (
 	"context"
 	"net"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,10 +17,12 @@ type events struct {
 	connected chan bool
 	pin       chan bool
 	closed    chan string
+	mu        sync.Mutex
+	log       []string
 }
 
 func newEvents(t *testing.T) *events {
-	return &events{t, make(chan bool, 1), make(chan bool, 1), make(chan string, 1)}
+	return &events{t: t, connected: make(chan bool, 1), pin: make(chan bool, 1), closed: make(chan string, 1)}
 }
 func (e *events) OnConnected(audio bool) { e.connected <- audio }
 func (e *events) OnPin()                 { e.pin <- true }
@@ -103,6 +107,18 @@ func TestPinThenReconnectWithoutPin(t *testing.T) {
 		wait(t, "chiusura", e.closed)
 		s.SendFrame(idr, true, 5000) // non deve bloccarsi
 		s.SendAudio(pcm)
+	}
+}
+
+func TestLogHidesKeys(t *testing.T) {
+	e := newEvents(t)
+	w := logWriter{e}
+	w.Write([]byte("[FP] fpAesKey (raw): 00112233445566778899aabbccddeeff\n"))
+	w.Write([]byte("[SETUP] cipher key:       00112233445566778899aabbccddeeff\n"))
+	w.Write([]byte("[SETUP] shk: [1 2 3 4 5 6 7 8 9 255]\n"))
+	want := []string{"[SETUP] cipher key:       …", "[SETUP] shk: […]"}
+	if !slices.Equal(e.log, want) {
+		t.Fatalf("%q", e.log)
 	}
 }
 
