@@ -14,7 +14,7 @@ al posto di Miracast/Smart View. Funziona con le TV che hanno AirPlay (Samsung, 
 | Modalità | Cosa fa |
 |---|---|
 | **Duplica** | La TV mostra il telefono, con qualsiasi app. I video vengono riconosciuti e riempiono da soli la TV, anche se l'app li mostra in piccolo nello schermo verticale. |
-| **Schermo esterno** | La TV mostra browser, foto, video o PDF; il telefono fa da touchpad o resta libero. Si può anche condividere un link a ScreenShare da un'altra app. |
+| **Schermo esterno** | Con il controllo completo la TV è uno schermo a sé: ci apri qualsiasi app e il telefono resta libero o bloccato. Senza, mostra browser, foto, video o PDF. |
 
 **Telefono nero** spegne i pixel del telefono mentre la TV continua: doppio tocco per tornare.
 Non usare il tasto di blocco: Android interrompe la cattura quando il telefono è bloccato.
@@ -23,8 +23,14 @@ Non usare il tasto di blocco: Android interrompe la cattura quando il telefono �
 
 - Netflix, Disney+, Prime Video e simili bloccano la cattura: sulla TV l'immagine è nera.
 - Alcune app non permettono la cattura dell'audio.
-- Le app di altri non si possono spostare sullo Schermo esterno senza permessi di sistema.
 - Il browser della TV non può accedere all'account Google (Google blocca l'accesso dai browser integrati).
+
+## Controllo completo
+
+Funziona come Shizuku, ma è dentro l'app: ScreenShare si collega al *debug wireless* del telefono stesso e ottiene i
+permessi di shell. Si abbina una volta sola con il codice di 6 cifre; poi l'app accende il debug wireless quando
+trasmette e lo spegne alla fine, anche dopo un riavvio. La chiave resta nell'area privata dell'app. Per revocarla:
+Opzioni sviluppatore › Debug wireless › Dispositivi associati.
 
 ## Privacy
 
@@ -45,5 +51,7 @@ di questa repo. Per una firma privata imposta i secret `KEYSTORE_BASE64` e `KEYS
 ## Crediti e licenza
 
 GPL-3.0. Motore AirPlay: [doubletake](https://github.com/omarroth/doubletake) (LGPL-3.0).
+Schermo esterno: [scrcpy-server](https://github.com/Genymobile/scrcpy) 5.2 (Apache-2.0), incluso senza modifiche.
+Debug wireless: [libadb-android](https://github.com/MuntashirAkon/libadb-android) (GPL-3.0 o Apache-2.0).
 Ponte per Android ispirato a [android-display-mirror](https://github.com/jqssun/android-display-mirror) (GPL-3.0).
 Progetto non affiliato ad Apple, Samsung o Hisense.

@@ -61,6 +61,7 @@ object Cast {
     fun init(context: Context) {
         this.context = context
         finder = TvFinder(context)
+        Adb.init(context)
         autoFill.value = prefs.getBoolean("autoFill", true)
         state.update { it.copy(mode = Mode.entries[prefs.getInt("mode", 0)]) }
     }
@@ -83,7 +84,10 @@ object Cast {
             try {
                 open(tv, attempts = 4)
                 finder.remember(finder.current(tv))
-                state.update { it.copy(phase = Phase.CONSENT) } // la Activity chiede il consenso alla cattura
+                if (state.value.mode == Mode.ESTERNO && Adb.paired.value) {
+                    try { Adb.open() } catch (e: IOException) { return@launch stop(e.message) }
+                    context.startForegroundService(CastService.startApps(context))
+                } else state.update { it.copy(phase = Phase.CONSENT) } // la Activity chiede il consenso alla cattura
             } catch (e: IOException) {
                 stop(explain(e.message.orEmpty()))
             }
@@ -111,6 +115,8 @@ object Cast {
         if (data == null) return stop("Per trasmettere serve il consenso alla cattura dello schermo.")
         context.startForegroundService(CastService.start(context, resultCode, data))
     }
+
+    fun onStarting(service: CastService) { this.service = service }
 
     fun onLive(service: CastService) {
         this.service = service

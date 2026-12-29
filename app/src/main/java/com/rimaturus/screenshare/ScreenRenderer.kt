@@ -23,6 +23,7 @@ class ScreenRenderer(private val output: Surface) {
     private val handler = Handler(thread.looper)
     private val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
     private var context = EGL14.EGL_NO_CONTEXT
+    private var config: android.opengl.EGLConfig? = null
     private var window = EGL14.EGL_NO_SURFACE
     private lateinit var texture: SurfaceTexture
     lateinit var input: Surface
@@ -47,11 +48,26 @@ class ScreenRenderer(private val output: Surface) {
     @Volatile var lastProbe = ByteArray(0)
         private set
 
-    init {
-        val ready = CountDownLatch(1)
-        handler.post { setUp(); ready.countDown() }
-        ready.await()
+    private var preview = EGL14.EGL_NO_SURFACE
+    private var previewSize = Point(1, 1)
+
+    init { onRenderThread { setUp() } }
+
+    private fun onRenderThread(block: () -> Unit) {
+        val done = CountDownLatch(1)
+        if (handler.post { try { block() } finally { done.countDown() } }) done.await()
     }
+
+    /** Copia sul telefono di quello che vede la TV, senza ingrandimento; null per toglierla (attende che sia libera). */
+    fun setPreview(surface: Surface?, width: Int = 1, height: Int = 1) = onRenderThread {
+        if (preview != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, preview)
+        preview = surface?.let { EGL14.eglCreateWindowSurface(display, config, it, intArrayOf(EGL14.EGL_NONE), 0) } ?: EGL14.EGL_NO_SURFACE
+        previewSize = Point(width, height)
+        if (surface != null) draw(System.nanoTime())
+    }
+
+    /** Manda subito un'immagine (nera) anche se non è ancora arrivato niente da mostrare. */
+    fun kick() { handler.post(redraw) }
 
     /** Da chiamare all'inizio e a ogni rotazione. Si cattura a piena risoluzione, così un video ingrandito resta nitido. */
     fun resize(size: Point) {
@@ -68,6 +84,7 @@ class ScreenRenderer(private val output: Surface) {
             input.release()
             texture.release()
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            if (preview != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, preview)
             EGL14.eglDestroySurface(display, window)
             EGL14.eglDestroyContext(display, context)
         }
@@ -87,6 +104,7 @@ class ScreenRenderer(private val output: Surface) {
             ),
             0, configs, 0, 1, IntArray(1), 0,
         )
+        config = configs[0]
         context = EGL14.eglCreateContext(
             display, configs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0,
         )
@@ -153,15 +171,26 @@ class ScreenRenderer(private val output: Surface) {
         }
 
         val shown = if (Cast.autoFill.value) crop else FULL
-        val ratio = aspect * shown[2] / shown[3] / TV_ASPECT
+        show(shown, TV_WIDTH, TV_HEIGHT)
+        EGLExt.eglPresentationTimeANDROID(display, window, time)
+        EGL14.eglSwapBuffers(display, window)
+
+        if (preview == EGL14.EGL_NO_SURFACE || !EGL14.eglMakeCurrent(display, preview, preview, context)) return
+        EGL14.eglSwapInterval(display, 0) // l'anteprima non deve rallentare la TV
+        show(FULL, previewSize.x, previewSize.y)
+        EGL14.eglSwapBuffers(display, preview)
+        EGL14.eglMakeCurrent(display, window, window, context)
+    }
+
+    /** Disegna la parte [shown] dello schermo, intera e centrata, su un'immagine di [width]x[height]. */
+    private fun show(shown: FloatArray, width: Int, height: Int) {
+        val ratio = aspect * shown[2] / shown[3] / (width / height.toFloat())
         val scaleX = minOf(1f, ratio)
         val scaleY = minOf(1f, 1 / ratio)
         // media 2x2 quando si rimpicciolisce, per non far sfarfallare i testi
-        val stepX = shown[2] / (TV_WIDTH * scaleX) / 4
-        val stepY = shown[3] / (TV_HEIGHT * scaleY) / 4
-        quad(TV_WIDTH, TV_HEIGHT, scaleX, scaleY, shown, stepX, stepY)
-        EGLExt.eglPresentationTimeANDROID(display, window, time)
-        EGL14.eglSwapBuffers(display, window)
+        val stepX = shown[2] / (width * scaleX) / 4
+        val stepY = shown[3] / (height * scaleY) / 4
+        quad(width, height, scaleX, scaleY, shown, stepX, stepY)
     }
 
     private fun trimSides(): FloatArray {

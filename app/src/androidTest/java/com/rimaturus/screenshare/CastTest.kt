@@ -12,7 +12,9 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.net.Uri
+import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -25,7 +27,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiScrollable
+import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -37,6 +42,7 @@ import org.junit.runners.MethodSorters
 import java.io.File
 import java.util.regex.Pattern
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.sin
 
 /** Prova completa contro doubletake-test-receiver (vedi .github/workflows/build.yml), una "TV" con PIN 1234. */
@@ -172,7 +178,71 @@ class CastTest {
         waitFor("uscita da schermo intero") { !screen.isFullscreen }
     }
 
-    private fun connect(pin: Boolean) {
+    /** Abbinamento vero dalle Impostazioni di Android, con il codice letto dallo schermo. */
+    @Test fun d_abbinamentoDebugWireless() {
+        ui.executeShellCommand("settings put global development_settings_enabled 1")
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        waitFor("opzioni sviluppatore") { ui.hasObject(By.scrollable(true)) }
+        UiScrollable(UiSelector().scrollable(true)).apply { maxSearchSwipes = 60 }.scrollTextIntoView("Wireless debugging")
+        tap("Wireless debugging")
+        waitFor("pagina debug wireless") { ui.hasObject(By.textContains("Use wireless debugging")) }
+        ui.findObject(By.textContains("Use wireless debugging")).click()
+        ui.wait(Until.findObject(By.text(Pattern.compile("(?i)allow"))), 5000)?.click()
+        waitFor("abbinamento con codice") { ui.hasObject(By.textContains("pairing code")) }
+        ui.findObject(By.textContains("pairing code")).click()
+        val digits = Pattern.compile("\\d{6}")
+        waitFor("codice") { ui.hasObject(By.text(digits)) }
+        val code = ui.findObject(By.text(digits)).text
+        runBlocking { Adb.pairWith(code) }
+        assertTrue(Adb.shell("id"), "uid=2000" in Adb.shell("id"))
+        assertTrue(Adb.paired.value)
+        // spento e riacceso dall'app da sola, come dopo un riavvio
+        Adb.shutDown()
+        ui.executeShellCommand("settings put global adb_wifi_enabled 0")
+        SystemClock.sleep(3000)
+        runBlocking { Adb.open() }
+        assertTrue("uid=2000" in Adb.shell("id"))
+        Adb.shutDown()
+        waitFor("debug wireless spento") { Settings.Global.getInt(context.contentResolver, "adb_wifi_enabled", 1) == 0 }
+        ui.pressHome()
+    }
+
+    /** Un'app qualunque sulla TV, anche con il telefono bloccato. */
+    @Test fun e_tutteLeApp() {
+        ui.executeShellCommand("locksettings set-pin 1111")
+        try {
+            main { Cast.setMode(Mode.ESTERNO) }
+            connect(pin = false, consent = false)
+            val service = Cast.service!!
+            val apps = service.apps!!
+            apps.startApp("com.android.settings")
+            waitFor("app sulla TV") { lit(service.renderer!!.lastProbe) }
+            SystemClock.sleep(2000)
+            dump("app")
+            val tone = tone()
+            waitFor("audio delle app") { apps.peak > 3000 }
+            tone.release()
+
+            ui.executeShellCommand("input keyevent KEYCODE_SLEEP")
+            waitFor("telefono spento") { !context.getSystemService(PowerManager::class.java).isInteractive }
+            SystemClock.sleep(3000)
+            val before = service.renderer!!.lastProbe
+            apps.startApp("com.google.android.deskclock", restart = true)
+            waitFor("altra app a telefono bloccato") {
+                val now = service.renderer!!.lastProbe
+                now.size == before.size && now.indices.count { abs(now[it] - before[it]) > 20 } > now.size / 10
+            }
+            SystemClock.sleep(2000)
+            dump("bloccato")
+            assertEquals(Phase.LIVE, Cast.state.value.phase)
+        } finally {
+            ui.executeShellCommand("input keyevent KEYCODE_WAKEUP")
+            ui.executeShellCommand("locksettings clear --old 1111")
+            ui.executeShellCommand("wm dismiss-keyguard")
+        }
+    }
+
+    private fun connect(pin: Boolean, consent: Boolean = true) {
         tap("Aggiungi per IP")
         ui.wait(Until.findObject(By.clazz("android.widget.EditText")), 5000).text = "10.0.2.2:7000"
         tap("OK")
@@ -181,6 +251,7 @@ class CastTest {
             ui.wait(Until.findObject(By.clazz("android.widget.EditText")), 5000).text = "1234"
             tap("OK")
         }
+        if (!consent) return waitFor("in onda") { Cast.state.value.phase == Phase.LIVE }
         waitFor("collegamento") { Cast.state.value.phase == Phase.CONSENT }
         val start = ui.wait(Until.findObject(By.text(Pattern.compile("(?i)start|start now|share screen"))), 15_000)
         if (start == null) {
@@ -204,7 +275,7 @@ class CastTest {
         while (!condition()) {
             if (SystemClock.uptimeMillis() > end) {
                 ui.takeScreenshot(File(out(), "errore.png"))
-                error("timeout: $what — stato ${Cast.state.value}\n${Cast.logText().takeLast(4000)}")
+                error("timeout: $what - stato ${Cast.state.value}\n${Cast.logText().takeLast(4000)}")
             }
             SystemClock.sleep(50)
             if (SystemClock.uptimeMillis() % 40 < 2) ui.findObject(By.text("Close app"))?.click()

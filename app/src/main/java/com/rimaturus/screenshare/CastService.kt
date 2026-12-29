@@ -40,6 +40,8 @@ class CastService : Service() {
         private set
     var screen: TvScreen? = null
         private set
+    var apps: AppCast? = null
+        private set
 
     override fun onBind(intent: Intent?) = null
 
@@ -47,6 +49,10 @@ class CastService : Service() {
         when (intent?.action) {
             STOP -> Cast.stop()
             BLACK -> setBlack(true)
+            APPS -> {
+                startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                if (Cast.state.value.phase != Phase.CONNECTING) stopSelf() else beginApps()
+            }
             START -> {
                 startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
                 if (Cast.state.value.phase != Phase.CONSENT) stopSelf()
@@ -74,11 +80,7 @@ class CastService : Service() {
             }
         }, main)
 
-        val encoder = VideoEncoder { frame, key, age ->
-            Cast.frameTap?.invoke(frame)
-            Cast.session?.sendFrame(frame, key, age)
-        }.also { encoder = it }
-        val renderer = ScreenRenderer(encoder.surface).also { renderer = it }
+        val renderer = startVideo()
         val external = Cast.state.value.mode == Mode.ESTERNO
         if (external) {
             renderer.resize(Point(TV_WIDTH, TV_HEIGHT))
@@ -106,11 +108,45 @@ class CastService : Service() {
         // schermo acceso (il blocco fermerebbe la cattura) e Wi-Fi senza risparmio energetico
         val screenOn = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "screenshare:screen").apply { acquire() }
-        val wifi = getSystemService(WifiManager::class.java)
-            .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "screenshare").apply { acquire() }
+        val wifi = wifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY)
         releaseLocks = { screenOn.release(); wifi.release() }
         Cast.onLive(this)
     }
+
+    /** Schermo esterno con controllo completo: niente cattura, quindi niente consenso e il telefono si può bloccare. */
+    @Suppress("DEPRECATION")
+    private fun beginApps() {
+        val renderer = startVideo()
+        renderer.resize(Point(TV_WIDTH, TV_HEIGHT))
+        renderer.kick()
+        val cpu = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "screenshare:cpu").apply { acquire() }
+        val wifi = listOf(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, WifiManager.WIFI_MODE_FULL_HIGH_PERF).map(::wifiLock)
+        releaseLocks = { cpu.release(); wifi.forEach { it.release() } }
+        volumeKeys = VolumeKeys(this) { Cast.volume?.step(it) }
+        val apps = AppCast(this, renderer) { reason -> main.post { if (Cast.service === this) Cast.stop(reason) } }.also { apps = it }
+        Cast.onStarting(this)
+        thread(name = "AppCast") {
+            try {
+                apps.start()
+                main.post { if (Cast.service === this) Cast.onLive(this) }
+            } catch (e: Exception) {
+                Cast.log("schermo TV: ${e.stackTraceToString()}")
+                main.post { if (Cast.service === this) Cast.stop("Schermo esterno non avviato: ${e.message}") }
+            }
+        }
+    }
+
+    private fun startVideo(): ScreenRenderer {
+        val encoder = VideoEncoder { frame, key, age ->
+            Cast.frameTap?.invoke(frame)
+            Cast.session?.sendFrame(frame, key, age)
+        }.also { encoder = it }
+        return ScreenRenderer(encoder.surface).also { renderer = it }
+    }
+
+    private fun wifiLock(mode: Int) =
+        getSystemService(WifiManager::class.java).createWifiLock(mode, "screenshare:$mode").apply { acquire() }
 
     private var lastSize = Point()
 
@@ -153,8 +189,9 @@ class CastService : Service() {
         releaseLocks()
         // chiudere codec e cattura richiede tempo: non sul thread dell'interfaccia
         val (audio, display, renderer) = Triple(audio, display, renderer)
-        val (encoder, projection) = encoder to projection
+        val (encoder, projection, apps) = Triple(encoder, projection, apps)
         thread {
+            apps?.close()
             audio?.stop()
             display?.release()
             renderer?.stop()
@@ -184,8 +221,11 @@ class CastService : Service() {
 
     companion object {
         private const val START = "start"
+        private const val APPS = "apps"
         private const val STOP = "stop"
         private const val BLACK = "black"
+
+        fun startApps(context: Context) = Intent(APPS, null, context, CastService::class.java)
 
         fun start(context: Context, code: Int, data: Intent) =
             Intent(START, null, context, CastService::class.java).putExtra("code", code).putExtra("data", data)

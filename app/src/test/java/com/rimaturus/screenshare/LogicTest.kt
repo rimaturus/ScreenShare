@@ -58,3 +58,23 @@ class UpnpTest {
         assertEquals("http://192.168.1.124:9197/upnp/control/RenderingControl1", Upnp.controlUrl(location, description).toString())
     }
 }
+
+class ResamplerTest {
+    /** Un la a 440 Hz resta un la a 440 Hz, anche spezzato in blocchi. */
+    @Test fun daAndroidAdAirPlay() {
+        val input = ByteArray(48_000 * 4)
+        for (i in 0 until 48_000) for (c in 0..1) {
+            val v = (Math.sin(2 * Math.PI * 440 * i / 48_000) * 10_000).toInt()
+            input[i * 4 + c * 2] = v.toByte()
+            input[i * 4 + c * 2 + 1] = (v shr 8).toByte()
+        }
+        val resampler = Resampler()
+        val out = input.toList().chunked(1024 * 4).flatMap { resampler.process(it.toByteArray(), it.size).toList() }.toByteArray()
+        assertEquals(44_100.0, out.size / 4.0, 2.0)
+        for (i in 100 until out.size / 4 - 100) {
+            val v = (out[i * 4].toInt() and 255) or (out[i * 4 + 1].toInt() shl 8)
+            // la finestra di interpolazione ritarda di due campioni in ingresso
+            assertEquals(Math.sin(2 * Math.PI * 440 * (i / 44_100.0 - 2 / 48_000.0)) * 10_000, v.toDouble(), 5.0)
+        }
+    }
+}
