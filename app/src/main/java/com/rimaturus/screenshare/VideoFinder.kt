@@ -102,7 +102,9 @@ class VideoFinder(private val cols: Int, private val rows: Int, private val srcA
         fun sideEdge(x: Int) = (top until bottom).count { abs(l[it * cols + x] - l[it * cols + x - 1]) > 10 } / moved.toFloat()
         val leftEdge = (1..cols / 4).maxBy(::sideEdge)
         val rightEdge = (cols - cols / 4 until cols).reversed().maxBy(::sideEdge)
-        val boxed = sideEdge(leftEdge) > .6f && sideEdge(rightEdge) > .6f && abs(leftEdge - (cols - rightEdge)) <= 3
+        fun still(xs: IntRange) = xs.sumOf { x -> (top until bottom).count { live(it * cols + x) } } < .02f * moved * xs.count()
+        val boxed = sideEdge(leftEdge) > .6f && sideEdge(rightEdge) > .6f && abs(leftEdge - (cols - rightEdge)) <= 3 &&
+            still(0 until leftEdge) && still(rightEdge until cols)
         val left = if (boxed) leftEdge else 0
         val right = if (boxed) rightEdge else cols
         val width = (right - left) / cols.toFloat() * srcAspect

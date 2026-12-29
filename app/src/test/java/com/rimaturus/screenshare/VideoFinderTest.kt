@@ -70,6 +70,14 @@ class VideoFinderTest {
 
     @Test fun suSfondoNero() = check(full, play(0..20) { black().video(it, talk = true) })
 
+    /** Righe verticali ferme e simmetriche nel video (qui a 30 e 150) non sono i margini di un riquadro. */
+    @Test fun barreSimmetricheNelVideo() = check(full, play(0..20) { t ->
+        page(1).also { p ->
+            for (y in 0 until height) for (x in 0 until cols)
+                p[(top + y) * cols + x] = if ((x + y + t * 9) % 90 < 6) 20 else intArrayOf(76, 150, 100, 29, 105, 178)[x / 30]
+        }
+    })
+
     @Test fun riquadroConMargini() {
         val h = (164f / cols * aspect / (16f / 9) * rows).roundToInt()
         check(VideoFinder.Region(200, 200 + h, 8, 172), play(0..20) { page(5).video(it, 200, 8, 164, h) })
