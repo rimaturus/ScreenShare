@@ -82,9 +82,9 @@ class CastTest {
         tone.release()
 
         // i tasti volume comandano la TV e il telefono resta al minimo
-        val before = Cast.session!!.volume()
+        val loud = Cast.session!!.volume()
         ui.executeShellCommand("input keyevent KEYCODE_VOLUME_DOWN")
-        waitFor("volume TV abbassato") { Cast.session!!.volume() < before }
+        waitFor("volume TV abbassato") { Cast.session!!.volume() < loud }
         waitFor("volume telefono al minimo") { audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 1 }
         val low = Cast.session!!.volume()
         ui.executeShellCommand("input keyevent KEYCODE_VOLUME_UP")
