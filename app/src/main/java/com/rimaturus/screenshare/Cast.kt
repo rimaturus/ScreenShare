@@ -85,7 +85,7 @@ object Cast {
                 open(tv, attempts = 4)
                 finder.remember(finder.current(tv))
                 if (state.value.mode == Mode.ESTERNO && Adb.paired.value) {
-                    try { Adb.open() } catch (e: IOException) { return@launch stop(e.message) }
+                    try { Adb.open() } catch (e: IOException) { return@launch stop(e.message ?: "Controllo completo non disponibile: $e") }
                     context.startForegroundService(CastService.startApps(context))
                 } else state.update { it.copy(phase = Phase.CONSENT) } // la Activity chiede il consenso alla cattura
             } catch (e: IOException) {

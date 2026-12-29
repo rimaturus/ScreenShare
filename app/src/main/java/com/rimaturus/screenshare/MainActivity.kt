@@ -253,7 +253,8 @@ private fun FullControl() {
                     "1. Info telefono › Info software: tocca 7 volte «Versione build».\n" +
                     "2. Opzioni sviluppatore › Debug wireless: attivalo ed entra nella voce.\n" +
                     "3. Tocca «Associa dispositivo con codice di associazione» e lascia aperta la finestra.\n" +
-                    "4. Abbassa le notifiche e scrivi il codice in quella di ScreenShare.",
+                    "4. Abbassa le notifiche e scrivi il codice in quella di ScreenShare.\n" +
+                    "Se Android chiede di consentire il debug su questa rete, scegli «Consenti sempre».",
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton({ open(Settings.ACTION_DEVICE_INFO_SETTINGS) }) { Text("Info telefono") }

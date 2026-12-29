@@ -92,16 +92,31 @@ object Adb : AbsAdbConnectionManager() {
             Settings.Global.putInt(resolver, "adb_wifi_enabled", 1)
             switchedOn = true
         }
-        val port = localPort("_adb-tls-connect._tcp", 12)
-            ?: throw IOException("Attiva «Debug wireless» nelle Opzioni sviluppatore e riprova.")
-        try {
-            connect("127.0.0.1", port)
-        } catch (e: AdbPairingRequiredException) {
-            setPaired(false)
-            throw IOException("Il telefono ha dimenticato l'abbinamento: ripeti l'attivazione.")
-        }
+        connectLocally()
         // da qui in poi l'app può accendere da sola il debug wireless, anche dopo un riavvio
         if (!canSwitch) Cast.log("adb: " + shell("pm grant ${context.packageName} ${Manifest.permission.WRITE_SECURE_SETTINGS} && echo ok"))
+    }
+
+    /** Insiste per 30 secondi: Android può chiedere conferma per la rete Wi-Fi, e annunciare ancora una porta vecchia. */
+    private suspend fun connectLocally() {
+        val end = System.nanoTime() + 30_000_000_000
+        val stale = mutableSetOf<Int>()
+        while (System.nanoTime() < end) {
+            val port = localPort("_adb-tls-connect._tcp", 5, stale)
+            if (port == null) { stale.clear(); continue }
+            try {
+                connect("127.0.0.1", port)
+                return
+            } catch (e: AdbPairingRequiredException) {
+                setPaired(false)
+                throw IOException("Il telefono ha dimenticato l'abbinamento: ripeti l'attivazione.")
+            } catch (e: IOException) {
+                Cast.log("adb: porta $port non risponde ($e)")
+                runCatching { disconnect() }
+                stale += port
+            }
+        }
+        throw IOException("Il debug wireless non risponde. Se Android chiede di consentirlo su questa rete, scegli «Consenti sempre».")
     }
 
     fun shell(command: String): String =
@@ -115,7 +130,7 @@ object Adb : AbsAdbConnectionManager() {
     }
 
     /** Porta del servizio annunciato da questo stesso telefono (altri dispositivi in rete possono avere il debug attivo). */
-    private suspend fun localPort(type: String, seconds: Int): Int? {
+    private suspend fun localPort(type: String, seconds: Int, except: Set<Int> = emptySet()): Int? {
         val nsd = context.getSystemService(NsdManager::class.java)
         val executor = context.mainExecutor
         val port = CompletableDeferred<Int>()
@@ -126,7 +141,7 @@ object Adb : AbsAdbConnectionManager() {
                     override fun onServiceUpdated(s: NsdServiceInfo) {
                         val mine = NetworkInterface.getNetworkInterfaces().asSequence().flatMap { it.inetAddresses.asSequence() }
                             .map { it.hostAddress?.substringBefore('%') }.toSet()
-                        if (s.hostAddresses.any { it.hostAddress?.substringBefore('%') in mine }) port.complete(s.port)
+                        if (s.hostAddresses.any { it.hostAddress?.substringBefore('%') in mine } && s.port !in except) port.complete(s.port)
                     }
                     override fun onServiceLost() {}
                     override fun onServiceInfoCallbackRegistrationFailed(code: Int) {}

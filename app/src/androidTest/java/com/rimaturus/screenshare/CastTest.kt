@@ -187,7 +187,7 @@ class CastTest {
         tap("Wireless debugging")
         waitFor("pagina debug wireless") { ui.hasObject(By.textContains("Use wireless debugging")) }
         ui.findObject(By.textContains("Use wireless debugging")).click()
-        ui.wait(Until.findObject(By.text(Pattern.compile("(?i)allow"))), 5000)?.click()
+        ui.wait(Until.hasObject(By.textContains("wireless debugging on this network")), 5000)
         waitFor("abbinamento con codice") { ui.hasObject(By.textContains("pairing code")) }
         ui.findObject(By.textContains("pairing code")).click()
         val digits = Pattern.compile("\\d{6}")
@@ -270,7 +270,7 @@ class CastTest {
     private fun main(block: () -> Unit) = instrumentation.runOnMainSync(block)
 
     private fun waitFor(what: String, condition: () -> Boolean) {
-        ui.findObject(By.text("Close app"))?.click() // altre app bloccate sull'emulatore
+        clearDialogs()
         val end = SystemClock.uptimeMillis() + 30_000
         while (!condition()) {
             if (SystemClock.uptimeMillis() > end) {
@@ -278,7 +278,15 @@ class CastTest {
                 error("timeout: $what - stato ${Cast.state.value}\n${Cast.logText().takeLast(4000)}")
             }
             SystemClock.sleep(50)
-            if (SystemClock.uptimeMillis() % 40 < 2) ui.findObject(By.text("Close app"))?.click()
+            if (SystemClock.uptimeMillis() % 40 < 2) X
+    }
+
+    /** Avvisi di altre app sull'emulatore, e la conferma del debug wireless sulla rete. */
+    private fun clearDialogs() {
+        ui.findObject(By.text("Close app"))?.click()
+        if (ui.hasObject(By.textContains("wireless debugging on this network"))) {
+            ui.findObject(By.textContains("Always allow"))?.click()
+            ui.findObject(By.text("Allow"))?.click()
         }
     }
 
