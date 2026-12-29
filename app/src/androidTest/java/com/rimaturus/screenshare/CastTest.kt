@@ -2,19 +2,21 @@ package com.rimaturus.screenshare
 
 import android.Manifest
 import android.app.Instrumentation
+import android.app.KeyguardManager
 import android.app.UiAutomation
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.net.Uri
-import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -224,7 +226,10 @@ class CastTest {
             tone.release()
 
             ui.executeShellCommand("input keyevent KEYCODE_SLEEP")
-            waitFor("telefono spento") { !context.getSystemService(PowerManager::class.java).isInteractive }
+            waitFor("telefono bloccato") { context.getSystemService(KeyguardManager::class.java).isDeviceLocked }
+            waitFor("schermo del telefono spento") {
+                context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).state != Display.STATE_ON
+            }
             SystemClock.sleep(3000)
             val before = service.renderer!!.lastProbe
             apps.startApp("com.google.android.deskclock", restart = true)
