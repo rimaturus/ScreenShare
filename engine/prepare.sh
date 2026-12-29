@@ -11,3 +11,7 @@ git -C "$out" checkout -q FETCH_HEAD
 rm -rf "$out/.git"
 cp -a "$src/airplaylib" "$out/airplaylib"
 cp "$src/push_media.go" "$out/internal/airplay/"
+# Il volume della TV resta com'è: di suo doubletake lo porta a -20 dB (33 su 100) quando non lo conosce
+old='return s.known && (s.adjusted || s.muted || s.resendOnStart)'
+grep -qF "$old" "$out/internal/airplay/mirror.go"
+OLD=$old perl -0pi -e 's/\Q$ENV{OLD}\E/return false/' "$out/internal/airplay/mirror.go"

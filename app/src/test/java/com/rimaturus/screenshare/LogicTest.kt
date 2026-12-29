@@ -47,3 +47,14 @@ class LogicTest {
         assertEquals("https://duckduckgo.com/?q=meteo+maranello", toUrl("meteo maranello"))
     }
 }
+
+class UpnpTest {
+    @Test fun trovaIlServizioDelVolume() {
+        val location = Upnp.location("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nLOCATION: http://192.168.1.124:9197/dmr\r\n\r\n")!!
+        val description = """<root><serviceList>
+            <service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/upnp/control/AVTransport1</controlURL></service>
+            <service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType>
+              <controlURL>/upnp/control/RenderingControl1</controlURL></service></serviceList></root>"""
+        assertEquals("http://192.168.1.124:9197/upnp/control/RenderingControl1", Upnp.controlUrl(location, description).toString())
+    }
+}

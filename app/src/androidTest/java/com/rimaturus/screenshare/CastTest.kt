@@ -70,10 +70,19 @@ class CastTest {
 
         // audio: arriva alla TV anche con il telefono muto
         val audio = context.getSystemService(AudioManager::class.java)
-        assertEquals(0, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+        assertEquals(1, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
         val tone = tone()
         waitFor("audio catturato") { service.audio!!.peak > 3000 }
         tone.release()
+
+        // i tasti volume comandano la TV e il telefono resta al minimo
+        val before = Cast.session!!.volume()
+        ui.executeShellCommand("input keyevent KEYCODE_VOLUME_DOWN")
+        waitFor("volume TV abbassato") { Cast.session!!.volume() < before }
+        waitFor("volume telefono al minimo") { audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 1 }
+        val low = Cast.session!!.volume()
+        ui.executeShellCommand("input keyevent KEYCODE_VOLUME_UP")
+        waitFor("volume TV alzato") { Cast.session!!.volume() > low }
 
         // telefono nero: la cattura non lo vede, neanche dopo una rotazione
         waitFor("schermo catturato") { lit(service.renderer!!.lastProbe) }
@@ -108,7 +117,9 @@ class CastTest {
         waitFor("riconnessione") { Cast.state.value.phase == Phase.RECONNECTING }
         waitFor("di nuovo in onda") { Cast.state.value.phase == Phase.LIVE && Cast.session != null }
 
+        val stopped = SystemClock.uptimeMillis()
         main { Cast.stop() }
+        assertTrue("disconnessione lenta", SystemClock.uptimeMillis() - stopped < 500)
         waitFor("volume ripristinato") { audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 7 }
     }
 

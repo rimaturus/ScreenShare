@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (Cast.service == null) AudioSender.restoreVolume(this) // se l'app era stata chiusa di colpo
+        if (Cast.service == null) VolumeKeys.restore(this) // se l'app era stata chiusa di colpo
         if (savedInstanceState == null) handleShare(intent)
         setContent {
             val colors = if (isSystemInDarkTheme()) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)

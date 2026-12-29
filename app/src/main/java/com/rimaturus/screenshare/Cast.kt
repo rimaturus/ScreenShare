@@ -19,6 +19,7 @@ import java.io.IOException
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -50,6 +51,8 @@ object Cast {
     @Volatile var session: Session? = null
         private set
     var service: CastService? = null
+    var volume: TvVolume? = null
+        private set
 
     /** Copia del video inviato alla TV, solo per i test. */
     @Volatile var frameTap: ((ByteArray) -> Unit)? = null
@@ -75,6 +78,7 @@ object Cast {
     fun connect(tv: Tv) {
         if (state.value.phase != Phase.IDLE) return
         state.update { it.copy(phase = Phase.CONNECTING, tv = tv, message = null) }
+        volume = TvVolume(finder.current(tv).ip)
         job = scope.launch {
             try {
                 open(tv, attempts = 4)
@@ -111,6 +115,7 @@ object Cast {
     fun onLive(service: CastService) {
         this.service = service
         state.update { it.copy(phase = Phase.LIVE) }
+        volume?.keepOriginal()
         if (session == null) onLost() // caduta mentre si dava il consenso
     }
 
@@ -119,11 +124,16 @@ object Cast {
         connecting = null
         val old = session
         session = null
-        old?.disconnect()
         service?.stopSelf()
         service = null
+        volume?.close()
+        volume = null
         state.update { CastState(mode = it.mode, message = message) }
+        old?.let { closeInBackground(it) }
     }
+
+    /** Il saluto alla TV può richiedere secondi: non deve bloccare l'interfaccia. */
+    private fun closeInBackground(s: Session) = thread { s.disconnect() }
 
     private var connecting: Session? = null
     private var lastDrop = 0L
@@ -191,7 +201,7 @@ object Cast {
             override fun requestKeyFrame() { service?.requestKeyFrame() }
         })
         connecting = s
-        cont.invokeOnCancellation { s.disconnect() }
+        cont.invokeOnCancellation { closeInBackground(s) }
         s.connect(tv.ip, tv.port.toLong())
     }
 

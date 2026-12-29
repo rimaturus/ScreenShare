@@ -1,25 +1,20 @@
 package com.rimaturus.screenshare
 
 import android.annotation.SuppressLint
-import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.projection.MediaProjection
 import android.os.Process
-import androidx.core.content.edit
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.concurrent.thread
 import kotlin.math.abs
 
-/** Cattura l'audio riprodotto dal telefono (o solo dalla nostra app) e lo manda alla TV; il telefono resta muto. */
+/** Cattura l'audio riprodotto dal telefono (o solo dalla nostra app) e lo manda alla TV. */
 @SuppressLint("MissingPermission") // RECORD_AUDIO è verificato da CastService
-class AudioSender(context: Context, projection: MediaProjection, onlyThisApp: Boolean, private val send: (ByteArray) -> Unit) {
-    private val manager = context.getSystemService(AudioManager::class.java)
-    private val prefs = context.getSharedPreferences("audio", Context.MODE_PRIVATE)
+class AudioSender(projection: MediaProjection, onlyThisApp: Boolean, private val send: (ByteArray) -> Unit) {
     @Volatile private var running = true
 
     /** Livello massimo degli ultimi secondi (0-32767), per il registro e i test. */
@@ -46,9 +41,6 @@ class AudioSender(context: Context, projection: MediaProjection, onlyThisApp: Bo
     private val worker: Thread
 
     init {
-        restoreVolume(context) // se l'app era stata chiusa di colpo
-        prefs.edit(commit = true) { putInt("volume", manager.getStreamVolume(AudioManager.STREAM_MUSIC)) }
-        manager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0) // la cattura avviene prima del volume
         record.startRecording()
         worker = thread(name = "AudioSender", priority = Thread.MAX_PRIORITY) { loop() }
     }
@@ -71,22 +63,10 @@ class AudioSender(context: Context, projection: MediaProjection, onlyThisApp: Bo
         }
     }
 
-    fun stop(context: Context) {
+    fun stop() {
         running = false
         runCatching { record.stop() }
         worker.join(1000)
         record.release()
-        restoreVolume(context)
-    }
-
-    companion object {
-        fun restoreVolume(context: Context) {
-            val prefs = context.getSharedPreferences("audio", Context.MODE_PRIVATE)
-            val volume = prefs.getInt("volume", -1)
-            if (volume < 0) return
-            val manager = context.getSystemService(AudioManager::class.java)
-            manager.setStreamVolume(AudioManager.STREAM_MUSIC, volume, 0)
-            prefs.edit { remove("volume") }
-        }
     }
 }

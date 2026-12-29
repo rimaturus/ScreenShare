@@ -5,6 +5,7 @@ import (
 	"net"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -196,4 +197,31 @@ func TestTVWithBrokenPTP(t *testing.T) {
 		t.Fatalf("%d connessioni invece di 1", n)
 	}
 	s.Disconnect()
+}
+
+func TestVolumeUntouchedAndSettable(t *testing.T) {
+	creds = nil
+	_, port, stop := startTV(t, "127.0.0.1:0", airplay.ReceiverAuthNone)
+	defer stop()
+	e := newEvents(t)
+	s := NewSession(e)
+	if _, err := s.Volume(); err == nil {
+		t.Fatal("volume prima di collegarsi")
+	}
+	s.Connect("127.0.0.1", port)
+	wait(t, "connessione", e.connected)
+	defer s.Disconnect()
+	if err := s.SetVolume(-12); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.Volume(); err != nil || v != -12 {
+		t.Fatalf("volume %v, %v", v, err)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, l := range e.log {
+		if strings.Contains(l, "applied initial receiver volume") {
+			t.Fatal(l)
+		}
+	}
 }

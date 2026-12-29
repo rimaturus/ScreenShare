@@ -22,6 +22,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.Display
 import kotlinx.coroutines.flow.update
+import kotlin.concurrent.thread
 
 /** Tiene viva la trasmissione: cattura lo schermo (o disegna quello della TV), l'audio e i comandi nella notifica. */
 class CastService : Service() {
@@ -32,6 +33,7 @@ class CastService : Service() {
     private var display: VirtualDisplay? = null
     private var black: BlackScreen? = null
     private var releaseLocks = {}
+    private var volumeKeys: VolumeKeys? = null
     var renderer: ScreenRenderer? = null
         private set
     var audio: AudioSender? = null
@@ -97,7 +99,9 @@ class CastService : Service() {
             displays.registerDisplayListener(rotation, main)
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-            audio = AudioSender(this, projection, onlyThisApp = external) { Cast.session?.sendAudio(it) }
+            audio = AudioSender(projection, onlyThisApp = external) { Cast.session?.sendAudio(it) }
+
+        volumeKeys = VolumeKeys(this) { Cast.volume?.step(it) }
 
         // schermo acceso (il blocco fermerebbe la cattura) e Wi-Fi senza risparmio energetico
         val screenOn = getSystemService(PowerManager::class.java)
@@ -144,13 +148,19 @@ class CastService : Service() {
         setBlack(false)
         if (Cast.service === this) Cast.stop()
         displays.unregisterDisplayListener(rotation)
-        audio?.stop(this)
+        volumeKeys?.close()
         screen?.close()
-        display?.release()
-        renderer?.stop()
-        encoder?.stop()
-        projection?.stop()
         releaseLocks()
+        // chiudere codec e cattura richiede tempo: non sul thread dell'interfaccia
+        val (audio, display, renderer) = Triple(audio, display, renderer)
+        val (encoder, projection) = encoder to projection
+        thread {
+            audio?.stop()
+            display?.release()
+            renderer?.stop()
+            encoder?.stop()
+            projection?.stop()
+        }
     }
 
     private fun notification(): Notification {

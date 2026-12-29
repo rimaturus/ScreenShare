@@ -276,6 +276,32 @@ func (s *Session) SendAudio(pcm []byte) {
 	}
 }
 
+// Volume in dB, da -30 a 0. Errore se la TV non lo comunica.
+func (s *Session) Volume() (float64, error) {
+	m, err := s.live()
+	if err != nil {
+		return 0, err
+	}
+	return m.ReceiverVolume()
+}
+
+func (s *Session) SetVolume(db float64) error {
+	m, err := s.live()
+	if err != nil {
+		return err
+	}
+	return m.SetReceiverVolume(min(0, max(-30, db)))
+}
+
+func (s *Session) live() (*airplay.MirrorSession, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mirror == nil {
+		return nil, errors.New("non connesso")
+	}
+	return s.mirror, nil
+}
+
 func (s *Session) Disconnect() { s.close("disconnesso") }
 
 func (s *Session) close(reason string) {
