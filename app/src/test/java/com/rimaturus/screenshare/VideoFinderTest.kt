@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.random.Random
 
 /** Schermi simulati di un S25 Ultra in verticale, 4 al secondo. */
@@ -32,11 +33,10 @@ class VideoFinderTest {
 
     /** Disegna il fotogramma [time]; con [talk] si muove solo una figura al centro. */
     private fun IntArray.video(time: Int, y0: Int = top, x0: Int = 0, w: Int = cols, h: Int = height, talk: Boolean = false) = apply {
-        val blocks = Random(42).let { r -> IntArray(40 * 110) { r.nextInt(40, 200) } }
         for (y in 0 until h) for (x in 0 until w) {
             if (y0 + y !in 0 until rows) continue
             val moving = if (talk) 0 else time * 3
-            var level = blocks[y / 8 * 40 + (x + moving) % w / 8]
+            var level = (120 + 45 * sin(y / 20.0 + (x + moving) / 15.0) + 45 * sin((x + moving) / 9.0 - y / 25.0)).toInt()
             if (talk && y in h / 3 + time % 4 until h * 5 / 6 && x in w / 3 + time % 5 until w * 2 / 3) level = 150 + time * 37 % 60
             this[(y0 + y) * cols + x0 + x] = level
         }
@@ -60,6 +60,14 @@ class VideoFinderTest {
 
     @Test fun videoDentroUnaPagina() = check(full, play(0..20) { page(1).video(it) })
     @Test fun pocoMovimento() = check(full, play(0..20) { page(1).video(it, talk = true) })
+    /** Le righe di testo attorno non vanno scambiate per i bordi del video. */
+    @Test fun moltePagineDiverse() = repeat(25) { n ->
+        val y0 = 30 + n * 19
+        val finder = VideoFinder(cols, rows, aspect)
+        for (t in 0..20) finder.update(page(n).video(t, y0, talk = n % 2 == 0).let { l -> ByteArray(l.size * 4) { l[it / 4].toByte() } })
+        check(VideoFinder.Region(y0, y0 + height, 0, cols), finder.region)
+    }
+
     @Test fun suSfondoNero() = check(full, play(0..20) { black().video(it, talk = true) })
 
     @Test fun riquadroConMargini() {
@@ -79,7 +87,7 @@ class VideoFinderTest {
 
     @Test fun altraPagina() {
         play(0..15) { page(1).video(it) }
-        assertNull(play(16..30) { page(9) })
+        assertNull(play(16..30) { page(9, scroll = 5) })
     }
 
     @Test fun videoScorsoVia() {

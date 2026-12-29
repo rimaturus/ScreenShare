@@ -108,16 +108,25 @@ class VideoFinder(private val cols: Int, private val rows: Int, private val srcA
         val width = (right - left) / cols.toFloat() * srcAspect
 
         val slack = rows / 100 + 1
+        // un bordo vero attraversa tutto lo schermo; una riga di testo lascia liberi i margini
+        fun reachesSides(vararg ys: Int): Boolean {
+            val xs = (left until left + 4) + (right - 4 until right)
+            return ys.sumOf { y -> xs.count { abs(l[y * cols + it] - l[(y - 1) * cols + it]) > 10 } } >= .7f * ys.size * xs.size
+        }
         var found: Candidate? = null
+        var bestScore = 0f
         for (ratio in RATIOS) {
             val height = (width / ratio * rows).roundToInt()
             if (moved < height * .3f) continue
             for (t in max(1, bottom - slack - height)..min(rows - height - 1, top + slack)) {
                 val a = strongest(edges, t)
                 val b = strongest(edges, t + height)
-                val score = min(edges[a], edges[b])
-                if (score < (if (moved < height / 2) .75f else .55f) || score <= (found?.edge ?: 0f) + .02f) continue
-                found = Candidate(Region(a, b, left, right), score)
+                val edge = min(edges[a], edges[b])
+                val score = edge - max(0, height - moved) / height.toFloat() // meglio se aderente al movimento
+                if (edge < (if (moved < height / 2) .75f else .55f) || found != null && score <= bestScore) continue
+                if (!reachesSides(a, b)) continue
+                found = Candidate(Region(a, b, left, right), edge)
+                bestScore = score
             }
         }
         // bordi invisibili (video scuro su sfondo nero): basta che il movimento abbia la forma giusta
@@ -137,7 +146,8 @@ class VideoFinder(private val cols: Int, private val rows: Int, private val srcA
         val r = region!!
         val outside = fraction(r) { abs(l[it] - snapshot[it]) > 16 }
         val edge = min(edgesNow[strongest(edgesNow, r.top)], edgesNow[strongest(edgesNow, r.bottom)])
-        misses = if (outside > .3f && (edge < .4f || lockedEdge < .55f)) misses + 1 else 0
+        val gone = if (lockedEdge < .55f) outside > .3f else outside > .1f && edge < .4f
+        misses = if (gone) misses + 1 else 0
         if (misses < 2) return
         region = null
         last = null
