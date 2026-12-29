@@ -102,11 +102,16 @@ class ScreenRenderer(private val output: Surface) {
         }
         GLES20.glLinkProgram(program)
         GLES20.glUseProgram(program)
-        val quad = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        val corners = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer()
             .put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)).apply { position(0) }
+        // copiati nella memoria della GPU: OpenGL non tiene vivo un buffer Java, il GC lo libererebbe
+        val buffer = IntArray(1)
+        GLES20.glGenBuffers(1, buffer, 0)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffer[0])
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, 32, corners, GLES20.GL_STATIC_DRAW)
         val pos = GLES20.glGetAttribLocation(program, "pos")
         GLES20.glEnableVertexAttribArray(pos)
-        GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
+        GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, 0)
 
         val ids = IntArray(1)
         GLES20.glGenTextures(1, ids, 0)

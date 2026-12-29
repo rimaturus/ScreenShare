@@ -83,6 +83,8 @@ class CastTest {
         val before = service.renderer!!.lastProbe
         instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_90)
         SystemClock.sleep(3000)
+        repeat(5) { Runtime.getRuntime().gc() } // il disegno non deve dipendere da memoria liberabile
+        SystemClock.sleep(1000)
         dump("nero")
         val after = service.renderer!!.lastProbe
         assertTrue("nessuna immagine nuova", after !== before)
