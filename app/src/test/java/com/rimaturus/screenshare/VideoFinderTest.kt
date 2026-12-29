@@ -98,6 +98,13 @@ class VideoFinderTest {
         assertNull(play(16..30) { page(9, scroll = 5) })
     }
 
+    @Test fun videoChiusoSuPaginaUguale() {
+        val white = { IntArray(cols * rows) { 250 } }
+        play(0..15) { white().video(it) }
+        assertNotNull(finder.region)
+        assertNull(play(16..35) { white() })
+    }
+
     @Test fun videoScorsoVia() {
         play(0..15) { page(1).video(it) }
         assertNull(play(16..45) { val d = minOf((it - 15) * 30, 600); page(1, d).video(it, top - d) })

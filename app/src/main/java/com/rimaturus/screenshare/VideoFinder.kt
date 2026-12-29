@@ -149,7 +149,10 @@ class VideoFinder(private val cols: Int, private val rows: Int, private val srcA
         val outside = fraction(r) { abs(l[it] - snapshot[it]) > 16 }
         val edge = min(edgesNow[strongest(edgesNow, r.top)], edgesNow[strongest(edgesNow, r.bottom)])
         val gone = if (lockedEdge < .55f) outside > .3f else outside > .1f && edge < .4f
-        misses = if (gone) misses + 1 else 0
+        // video chiuso su una pagina quasi uguale: niente più bordi e niente si muove da 2 secondi
+        val vanished = lockedEdge >= .55f && edge < .4f &&
+            (r.top until r.bottom).all { y -> (r.left until r.right).all { tick - changedAt[y * cols + it] >= 8 } }
+        misses = if (gone || vanished) misses + 1 else 0
         if (misses < 2) return
         region = null
         last = null

@@ -132,9 +132,11 @@ class CastTest {
             overlays += root
         }
         waitFor("video riconosciuto") { renderer.crop[3] < 0.5f }
-        SystemClock.sleep(1000)
+        Cast.log("ritaglio ${renderer.crop.toList()} autoFill=${Cast.autoFill.value}")
+        SystemClock.sleep(4000) // l'encoder software dell'emulatore è lento
         dump("verticale")
         val (_, _, w, h) = renderer.crop.toList()
+        Cast.log("ritaglio dopo ${renderer.crop.toList()}")
         val screen = windows().maximumWindowMetrics.bounds
         assertEquals(16f / 9, w * screen.width() / (h * screen.height()), 0.05f)
         main { overlays.forEach { windows().removeView(it) }; overlays.clear() }
