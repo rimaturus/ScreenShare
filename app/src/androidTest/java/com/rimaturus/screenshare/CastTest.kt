@@ -278,7 +278,8 @@ class CastTest {
                 error("timeout: $what - stato ${Cast.state.value}\n${Cast.logText().takeLast(4000)}")
             }
             SystemClock.sleep(50)
-            if (SystemClock.uptimeMillis() % 40 < 2) X
+            if (SystemClock.uptimeMillis() % 40 < 4) clearDialogs()
+        }
     }
 
     /** Avvisi di altre app sull'emulatore, e la conferma del debug wireless sulla rete. */

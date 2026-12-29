@@ -37,7 +37,7 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > /tmp/release.jks
             export KEYSTORE_FILE=/tmp/release.jks
           fi
-          ./gradlew testDebugUnitTest assembleRelease
+          ./gradlew testDebugUnitTest compileDebugAndroidTestKotlin assembleRelease
           cp app/build/outputs/apk/release/app-release.apk ScreenShare.apk
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: ScreenShare.apk }
