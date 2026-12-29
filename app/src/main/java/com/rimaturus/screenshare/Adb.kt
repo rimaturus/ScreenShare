@@ -12,11 +12,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
-import android.os.Build
 import android.provider.Settings
 import androidx.core.content.edit
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
-import io.github.muntashirakon.adb.AdbPairingRequiredException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -34,20 +32,20 @@ import java.net.NetworkInterface
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.PrivateKey
-import java.security.cert.Certificate
 import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Date
-import java.util.concurrent.TimeUnit
 
 /**
  * Controllo completo del telefono, come fa Shizuku: l'app si collega al debug wireless del telefono stesso.
  * Si abbina una volta sola; poi accende il debug wireless quando serve e lo rispegne alla fine.
  */
-object Adb : AbsAdbConnectionManager() {
+object Adb {
     private lateinit var context: Context
     private val prefs by lazy { context.getSharedPreferences("adb", Context.MODE_PRIVATE) }
     private var switchedOn = false
+    @Volatile private var link: AdbLink? = null
 
     val paired = MutableStateFlow(false)
 
@@ -57,8 +55,6 @@ object Adb : AbsAdbConnectionManager() {
     fun init(context: Context) {
         this.context = context
         paired.value = prefs.getBoolean("paired", false)
-        setApi(Build.VERSION.SDK_INT)
-        setTimeout(8, TimeUnit.SECONDS)
     }
 
     private fun setPaired(on: Boolean) {
@@ -71,7 +67,7 @@ object Adb : AbsAdbConnectionManager() {
         val port = localPort("_adb-tls-pairing._tcp", 6)
             ?: throw IOException("Tieni aperta la finestra con il codice e riprova.")
         try {
-            if (!pair("127.0.0.1", port, code)) throw IOException("Codice non accettato.")
+            if (!pairer.pair("127.0.0.1", port, code)) throw IOException("Codice non accettato.")
         } catch (e: IOException) {
             throw e
         } catch (e: Exception) {
@@ -83,8 +79,8 @@ object Adb : AbsAdbConnectionManager() {
 
     /** Si collega, accendendo il debug wireless se è spento. */
     suspend fun open() = withContext(Dispatchers.IO) {
-        if (isConnected) return@withContext
-        if (testPort > 0) { connect("127.0.0.1", testPort); return@withContext }
+        if (link?.isOpen == true) return@withContext
+        if (testPort > 0) { link = AdbLink(testPort, identity.first, identity.second); return@withContext }
         val resolver = context.contentResolver
         val canSwitch = context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
         if (canSwitch && Settings.Global.getInt(resolver, "adb_wifi_enabled", 0) == 0) {
@@ -105,25 +101,27 @@ object Adb : AbsAdbConnectionManager() {
             val port = localPort("_adb-tls-connect._tcp", 5, stale)
             if (port == null) { stale.clear(); continue }
             try {
-                connect("127.0.0.1", port)
+                link = AdbLink(port, identity.first, identity.second)
                 return
-            } catch (e: AdbPairingRequiredException) {
+            } catch (e: NotPairedException) {
+                Cast.log("adb: ${e.cause}")
                 setPaired(false)
                 throw IOException("Il telefono ha dimenticato l'abbinamento: ripeti l'attivazione.")
             } catch (e: IOException) {
                 Cast.log("adb: porta $port non risponde ($e)")
-                runCatching { disconnect() }
                 stale += port
             }
         }
         throw IOException("Il debug wireless non risponde. Se Android chiede di consentirlo su questa rete, scegli «Consenti sempre».")
     }
 
-    fun shell(command: String): String =
-        openStream("shell:$command").openInputStream().readBytes().decodeToString().trim()
+    fun stream(service: String): AdbLink.Stream = (link ?: throw IOException("adb non collegato")).open(service)
+
+    fun shell(command: String): String = stream("shell:$command").use { it.input.readBytes().decodeToString().trim() }
 
     fun shutDown() {
-        runCatching { disconnect() }
+        link?.close()
+        link = null
         if (!switchedOn) return
         switchedOn = false
         runCatching { Settings.Global.putInt(context.contentResolver, "adb_wifi_enabled", 0) }
@@ -166,7 +164,7 @@ object Adb : AbsAdbConnectionManager() {
     }
 
     // chiave di questa app verso il debug wireless, nell'area privata
-    private val identity: Pair<PrivateKey, Certificate> by lazy {
+    private val identity: Pair<PrivateKey, X509Certificate> by lazy {
         val keyFile = File(context.filesDir, "adb.key")
         val certFile = File(context.filesDir, "adb.crt")
         if (!keyFile.exists() || !certFile.exists()) {
@@ -179,12 +177,15 @@ object Adb : AbsAdbConnectionManager() {
             certFile.writeBytes(holder.encoded)
         }
         KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(keyFile.readBytes())) to
-            CertificateFactory.getInstance("X.509").generateCertificate(certFile.inputStream())
+            CertificateFactory.getInstance("X.509").generateCertificate(certFile.inputStream()) as X509Certificate
     }
 
-    override fun getPrivateKey() = identity.first
-    override fun getCertificate() = identity.second
-    override fun getDeviceName() = "ScreenShare"
+    /** Solo per lo scambio del codice (SPAKE2); il collegamento vero è [AdbLink]. */
+    private val pairer = object : AbsAdbConnectionManager() {
+        override fun getPrivateKey() = identity.first
+        override fun getCertificate() = identity.second
+        override fun getDeviceName() = "ScreenShare"
+    }
 }
 
 /** Il codice si scrive nella notifica: aprendo l'app, Android chiuderebbe la finestra che lo mostra. */

@@ -93,6 +93,7 @@ class CastService : Service() {
             Cast.pendingUrl = null
         } else {
             val size = phoneSize()
+            lastSize = size
             renderer.resize(size)
             display = projection.createVirtualDisplay(
                 "ScreenShare", size.x, size.y, resources.configuration.densityDpi,

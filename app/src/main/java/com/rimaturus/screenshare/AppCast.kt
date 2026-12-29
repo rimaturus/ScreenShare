@@ -5,7 +5,6 @@ import android.graphics.Point
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.view.MotionEvent
-import io.github.muntashirakon.adb.AdbStream
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -25,7 +24,7 @@ import kotlin.random.Random
 class AppCast(private val context: Context, private val renderer: ScreenRenderer, private val onEnd: (String) -> Unit) {
     @Volatile private var running = true
     @Volatile private var size = Point(TV_WIDTH, TV_HEIGHT)
-    private val streams = mutableListOf<AdbStream>()
+    private val streams = mutableListOf<AdbLink.Stream>()
     private val sender = Executors.newSingleThreadExecutor()
     private var control: DataOutputStream? = null
 
@@ -48,27 +47,27 @@ class AppCast(private val context: Context, private val renderer: ScreenRenderer
         ).joinToString(" ")
         val server = open("shell:cp ${jar.path} $target && CLASSPATH=$target app_process / com.genymobile.scrcpy.Server $VERSION $options 2>&1")
         thread(name = "ScrcpyLog") {
-            runCatching { server.openInputStream().bufferedReader().forEachLine { Cast.log("scrcpy: $it") } }
+            runCatching { server.input.bufferedReader().forEachLine { Cast.log("scrcpy: $it") } }
             end("Lo schermo per la TV si è chiuso.")
         }
 
         val video = connect("localabstract:scrcpy_$id")
         val audio = open("localabstract:scrcpy_$id")
-        control = DataOutputStream(open("localabstract:scrcpy_$id").openOutputStream().buffered())
+        control = DataOutputStream(open("localabstract:scrcpy_$id").output.buffered())
         thread(name = "ScrcpyVideo", priority = Thread.MAX_PRIORITY) { guarded { readVideo(video) } }
         thread(name = "ScrcpyAudio", priority = Thread.MAX_PRIORITY) {
-            guarded { readAudio(DataInputStream(BufferedInputStream(audio.openInputStream(), 1 shl 16))) }
+            guarded { readAudio(DataInputStream(BufferedInputStream(audio.input, 1 shl 16))) }
         }
     }
 
-    private fun open(service: String): AdbStream = Adb.openStream(service).also { synchronized(streams) { streams += it } }
+    private fun open(service: String): AdbLink.Stream = Adb.stream(service).also { synchronized(streams) { streams += it } }
 
     /** Il server ci mette qualche istante ad aprire il canale; quando è pronto manda un byte. */
     private fun connect(service: String): DataInputStream {
         for (attempt in 1..100) {
             if (!running) break
             try {
-                val input = DataInputStream(BufferedInputStream(open(service).openInputStream(), 1 shl 18))
+                val input = DataInputStream(BufferedInputStream(open(service).input, 1 shl 18))
                 input.readFully(ByteArray(1))
                 return input
             } catch (e: IOException) {
